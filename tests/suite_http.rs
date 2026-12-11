@@ -16,6 +16,7 @@ mod http_client;
 mod http_client_retries;
 mod http_client_uploads;
 mod inertia;
+mod lang;
 mod middleware_functions;
 mod rate_limiting;
 mod requests;

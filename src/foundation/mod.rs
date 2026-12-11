@@ -51,6 +51,7 @@ use crate::errors::{ErrorHandler, Errors, ResponseBoundary};
 use crate::event::Dispatcher;
 use crate::head::HeadConfig;
 use crate::http::MiddlewareConfig;
+use crate::lang::LangConfigInternals as _;
 use crate::queue::QueueManagerInternals as _;
 use crate::routing::assets::Assets;
 use crate::routing::{RouteTable, Routing, table};
@@ -1183,6 +1184,7 @@ fn assemble(
         middleware,
         mut routing,
         views,
+        lang,
         logging: log_layers,
         errors,
         head,
@@ -1191,6 +1193,7 @@ fn assemble(
         ..
     } = registrar;
     let views = views.build(&config);
+    let translator = lang.build(&config);
 
     let encrypter = Encrypter::from_config(&config.app);
     let handler = Arc::new(ErrorHandler::new(errors, &config));
@@ -1228,6 +1231,7 @@ fn assemble(
         parts.insert(table);
         parts.insert(Boot::new(Weak::clone(shared), providers, booted));
         parts.insert(views);
+        parts.insert(translator);
         parts.insert_shared(assets);
         parts.insert(head);
         parts.insert(crate::task::ticks::Ticking::default());

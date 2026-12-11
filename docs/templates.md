@@ -24,6 +24,7 @@
     - [Assets with Vite](#assets-with-vite)
     - [URLs](#urls)
     - [Head metadata](#head-metadata)
+    - [Translations](#translations)
     - [Forms and CSRF](#forms-and-csrf)
     - [Validation errors and old input](#validation-errors-and-old-input)
     - [Session data](#session-data)
@@ -475,7 +476,7 @@ A component wrapping another component may merge its own defaults and forward th
 <a name="laravels-helpers"></a>
 ## Laravel's helpers
 
-Every template includes built-in Laravel helper functions for loading assets, generating URLs, rendering head metadata, protecting forms, and reading session data.
+Every template includes built-in Laravel helper functions for loading assets, generating URLs, rendering head metadata, translating text, protecting forms, and reading session data.
 
 <a name="assets-with-vite"></a>
 ### Assets with Vite
@@ -594,6 +595,20 @@ The `head` function renders the page's title, description, canonical link, and o
 ```
 
 Handlers customize a page's metadata with `head::merge` before returning the view.
+
+<a name="translations"></a>
+### Translations
+
+`__` translates a key into the current locale, filling its placeholders from keyword arguments, and `trans_choice` chooses a plural form for a count. `locale()` returns the current locale:
+
+```html
+<html lang="{{ locale() }}">
+    <h1>{{ __("messages.welcome", name=user.name) }}</h1>
+    <p>{{ trans_choice("messages.apples", apples|length) }}</p>
+</html>
+```
+
+The [localization guide](localization.md#translations-in-views) covers translation files and keys.
 
 <a name="forms-and-csrf"></a>
 ### Forms and CSRF

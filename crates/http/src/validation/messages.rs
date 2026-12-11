@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::http::input::InputValue;
 use crate::str::Str;
 
@@ -84,18 +86,21 @@ impl Message {
     /// own template, except for type-prerequisite failures (`from_type`), which use the field's
     /// `invalid` message or the default type message instead of a rule-specific message.
     pub(super) fn render(&self, path: &str, presentation: &Presentation, overridden: Option<&str>) -> String {
-        let template = match &self.template {
-            Template::Text(text) => overridden.unwrap_or(text),
-            Template::Rule(rule) if self.from_type => presentation.invalid.as_deref().unwrap_or_else(|| default(rule)),
+        let template: Cow<'_, str> = match &self.template {
+            Template::Text(text) => overridden.unwrap_or(text).into(),
+            Template::Rule(rule) if self.from_type => presentation
+                .invalid
+                .as_deref()
+                .map_or_else(|| translated(path, rule), Cow::Borrowed),
             Template::Rule(rule) => overridden
                 .or_else(|| {
                     (*rule == "invalid")
                         .then_some(presentation.invalid.as_deref())
                         .flatten()
                 })
-                .unwrap_or_else(|| default(rule)),
+                .map_or_else(|| translated(path, rule), Cow::Borrowed),
         };
-        render(template, path, presentation, &self.replacements)
+        render(&template, path, presentation, &self.replacements)
     }
 }
 
@@ -144,7 +149,41 @@ fn render(template: &str, path: &str, presentation: &Presentation, replacements:
     replace_placeholders(template, &parameters)
 }
 
+/// A built-in rule's message for the field at `path`: the application's translation of
+/// `validation.custom.{path}.{rule}` or `validation.{rule}`, or else the rule's English default.
+fn translated(path: &str, rule: &str) -> Cow<'static, str> {
+    crate::lang::line(&format!("validation.custom.{path}.{rule}"))
+        .or_else(|| {
+            let wildcard = wildcard(path)?;
+            crate::lang::line(&format!("validation.custom.{wildcard}.{rule}"))
+        })
+        .or_else(|| crate::lang::line(&format!("validation.{rule}")))
+        .map_or(Cow::Borrowed(default(rule)), Cow::Owned)
+}
+
+/// `path` with each list index written as `*`, as in `tags.*`, or `None` when it has no index.
+fn wildcard(path: &str) -> Option<String> {
+    path.split('.')
+        .any(|segment| segment.parse::<usize>().is_ok())
+        .then(|| {
+            path.split('.')
+                .map(|segment| if segment.parse::<usize>().is_ok() { "*" } else { segment })
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+}
+
+/// The name a message uses for the field at `path` without a label: the application's
+/// translation of `validation.attributes.{path}`, or else the field's name in words.
 pub(super) fn display_name(path: &str) -> String {
+    let translation = crate::lang::line(&format!("validation.attributes.{path}")).or_else(|| {
+        let wildcard = wildcard(path)?;
+        crate::lang::line(&format!("validation.attributes.{wildcard}"))
+    });
+    if let Some(name) = translation {
+        return name;
+    }
+
     if path.split('.').any(|segment| segment.parse::<usize>().is_ok()) {
         path.to_owned()
     } else {

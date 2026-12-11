@@ -374,6 +374,15 @@ impl ViewData {
     }
 }
 
+/// View data fills a translation's placeholders when its values have different types, as in
+/// `trans("messages.cart", data! { name, count => 3 })`. A value that couldn't be serialized is
+/// left out.
+impl crate::lang::Replacements for ViewData {
+    fn into_replacements(self) -> Vec<(String, String)> {
+        self.values.into_replacements()
+    }
+}
+
 /// View data can nest, as in `data! { orders => [data! { total => 5 }] }`. A value that couldn't
 /// be serialized fails the serialization.
 impl Serialize for ViewData {

@@ -19,6 +19,7 @@ use crate::event::Dispatcher;
 use crate::foundation::LogLayers;
 use crate::head::HeadConfig;
 use crate::http::MiddlewareConfig;
+use crate::lang::{LangConfig, LangConfigInternals as _};
 use crate::routing::Routing;
 use crate::schedule::{Schedule, ScheduleInternals as _};
 use crate::session::Drivers;
@@ -77,6 +78,7 @@ pub struct Registrar {
     pub(crate) routing: Routing,
     pub(crate) middleware: MiddlewareConfig,
     pub(crate) views: ViewConfig,
+    pub(crate) lang: LangConfig,
     pub(crate) logging: LogLayers,
     pub(crate) errors: Errors,
     pub(crate) head: HeadConfig,
@@ -98,6 +100,7 @@ impl Registrar {
     pub(crate) fn new(config: Arc<Config>) -> Self {
         Self {
             views: ViewConfig::new(&config),
+            lang: LangConfig::new(&config),
             services: Bindings::new(config),
             events: Dispatcher::default(),
             sessions: Drivers::default(),
@@ -339,6 +342,12 @@ impl Registrar {
     /// These register before the application's view callbacks.
     pub const fn views(&mut self) -> &mut ViewConfig {
         &mut self.views
+    }
+
+    /// Returns the translation configuration, to register a package's translations under a
+    /// namespace, as in `app.lang().namespace("billing", laravel::embed!("lang"))`.
+    pub const fn lang(&mut self) -> &mut LangConfig {
+        &mut self.lang
     }
 
     /// Returns the log layers, to register `tracing` layers. These register before the

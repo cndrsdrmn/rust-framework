@@ -1,5 +1,6 @@
 mod attributes;
 mod dates;
+mod lang;
 mod routes;
 
 use std::fmt;
@@ -21,7 +22,8 @@ pub(crate) type Configure = Arc<dyn Fn(&mut Environment<'static>) + Send + Sync>
 /// Templates find each other with view names, as in `{% extends "layouts.app" %}`, and have
 /// the framework's helpers: the functions `vite(..)`, `vite_react_refresh()`, `url(..)`,
 /// `route(..)`, `vendor_asset(..)`, `head()`, `csrf_token()`, `csrf_field()`, `session(name)`,
-/// `old(name)`, `error(name)`, `feature(name)`, and `attributes(..)`, the filters `js`, `date`,
+/// `old(name)`, `error(name)`, `feature(name)`, `attributes(..)`, `__(key)`, `trans(key)`,
+/// `trans_choice(key, count)`, and `locale()`, the filters `js`, `date`,
 /// `for_humans`, and `compact_for_humans`, and the globals `app_name` and `app_url`. Strings escape HTML special
 /// characters without escaping slashes, `None` prints nothing, and printing or looping over
 /// data a view wasn't given is an error.
@@ -161,6 +163,10 @@ impl MiniJinja {
                 .map(|head| Value::from_safe_string(head.into_string()))
                 .map_err(|error| helper_error(&error))
         });
+        environment.add_function("__", lang::trans);
+        environment.add_function("trans", lang::trans);
+        environment.add_function("trans_choice", lang::trans_choice);
+        environment.add_function("locale", crate::lang::locale);
         environment.add_function("url", |path: &str| crate::url::to(path));
         environment.add_function("route", routes::route);
         environment.add_function("attributes", attributes::attributes);

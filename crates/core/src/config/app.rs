@@ -29,6 +29,13 @@ pub struct App {
     /// built outside a request, such as in a queued job, start with this URL.
     #[env(with = url_from_env, default = "http://localhost")]
     pub url: String,
+    /// The locale that translations use unless a request, command, or job sets
+    /// another, such as `en` or `pt_BR`.
+    #[env("APP_LOCALE", default = "en")]
+    pub locale: String,
+    /// The locale whose translations stand in for a line the current locale doesn't translate.
+    #[env("APP_FALLBACK_LOCALE", default = "en")]
+    pub fallback_locale: String,
     /// The encryption key, such as `base64:...`. Run `cargo run -- key:generate` to set it.
     #[env("APP_KEY")]
     pub key: Option<String>,
@@ -177,6 +184,8 @@ impl fmt::Debug for App {
             .field("env", &self.env)
             .field("debug", &self.debug)
             .field("url", &self.url)
+            .field("locale", &self.locale)
+            .field("fallback_locale", &self.fallback_locale)
             .field("key", &self.key.as_ref().map(|_| "[redacted]"))
             .field("previous_keys", &format!("[{} redacted]", self.previous_keys.len()))
             .field("cipher", &self.cipher)

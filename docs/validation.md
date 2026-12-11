@@ -1730,6 +1730,8 @@ pub struct StoreTickets {
 
 The `invalid` message only replaces the message for a value that doesn't fit the field's type. Failures of the rules you declare (`required`, `max_length`, and so on) keep their own messages.
 
+To show messages and field names in other languages, translate them in `lang/{locale}/validation.json`, as the [localization guide](localization.md#translating-validation-messages) describes.
+
 <a name="custom-rules"></a>
 ## Custom rules
 

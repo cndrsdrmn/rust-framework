@@ -710,7 +710,10 @@ impl Locked {
         let result = tracing::Instrument::instrument(connection.execute_simple(&exec_sql), span.clone())
             .await
             .map(|_| ())
-            .map_err(Error::from);
+            .or_else(|error| match error.as_server_error() {
+                Some(server) if command == Lifecycle::Commit && server.mysql_errno == Some(1305) => Ok(()),
+                _ => Err(Error::from(error)),
+            });
         let elapsed = started.elapsed();
 
         if let Err(error) = &result {

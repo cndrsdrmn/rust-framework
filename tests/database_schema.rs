@@ -1592,3 +1592,43 @@ async fn column_values_round_trip_on_postgres() -> laravel::Result<()> {
 async fn column_values_round_trip_on_mysql() -> laravel::Result<()> {
     column_values_round_trip(connect(&crate::support::mysql_or_mariadb_url().await?)).await
 }
+
+#[cfg(feature = "database-mysql")]
+#[tokio::test]
+#[ignore = "requires LARAVEL_TEST_MYSQL_URL pointing to a disposable MySQL or MariaDB database"]
+async fn truncating_inside_a_transaction_commits_on_mysql() -> laravel::Result<()> {
+    let config = crate::support::fresh_database(
+        &crate::support::mysql_or_mariadb_url().await?,
+        "laravel_schema_implicit_commit",
+    )
+    .await?;
+    let db = DatabaseManager::new(&Database::default(), "/tmp").connect(config)?;
+    db.schema()
+        .create("sb_users", |table| {
+            table.id();
+        })
+        .await?;
+    db.schema()
+        .create("sb_posts", |table| {
+            table.id();
+            table.foreign_id("user_id").references("sb_users");
+        })
+        .await?;
+    db.table("sb_users").insert(values! { id: 1 }).await?;
+    db.table("sb_posts").insert(values! { user_id: 1 }).await?;
+
+    db.transaction(async |_| {
+        db.schema()
+            .without_foreign_key_constraints(async |_| {
+                db.table("sb_posts").truncate().await?;
+                db.table("sb_users").truncate().await
+            })
+            .await?;
+        db.table("sb_users").insert(values! { id: 2 }).await
+    })
+    .await?;
+
+    assert_eq!(db.table("sb_posts").count().await?, 0);
+    assert_eq!(db.table("sb_users").count().await?, 1);
+    Ok(())
+}

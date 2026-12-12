@@ -421,7 +421,7 @@ struct EmailTokens {
 impl RequestGuard for EmailTokens {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         let Some(token) = request.bearer_token() else {
             return Ok(None);
         };
@@ -1229,6 +1229,67 @@ async fn request_guards_authenticate_routes_without_a_session() {
 }
 
 #[tokio::test]
+async fn request_guards_can_share_token_scopes_or_challenge_the_client() {
+    #[derive(Clone)]
+    struct Scope(&'static str);
+
+    struct AccessTokens(User);
+
+    impl RequestGuard for AccessTokens {
+        type User = User;
+
+        async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
+            match request.bearer_token() {
+                Some("reader") => {
+                    request.extensions_mut().insert(Scope("orders:read"));
+                    Ok(Some(self.0.clone()))
+                }
+                Some("limited") => {
+                    Err(laravel::abort(403).with_header("www-authenticate", r#"Bearer error="insufficient_scope""#))
+                }
+                _ => Err(laravel::abort(401).with_header("www-authenticate", r#"Bearer realm="orders""#)),
+            }
+        }
+    }
+
+    async fn orders(user: Authenticated<User>, request: Request) -> String {
+        format!("{} {}", user.email, request.extension::<Scope>().unwrap().0)
+    }
+
+    let users = Arc::new(Users::default());
+    users.add("taylor@example.com", None);
+    let taylor = users.get("taylor@example.com");
+    let app = configure(&users)
+        .with_services(move |app| {
+            app.instance(FailingTokens);
+            app.instance(AccessTokens(taylor));
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route
+                    .get("/orders", orders)
+                    .middleware(Authenticate::via::<FailingTokens>().or::<AccessTokens>());
+            });
+        })
+        .create();
+
+    app.get("/orders")
+        .header("authorization", "Bearer reader")
+        .await
+        .assert_ok()
+        .assert_see("taylor@example.com orders:read");
+    app.get("/orders")
+        .await
+        .assert_unauthorized()
+        .assert_header("www-authenticate", r#"Bearer realm="orders""#);
+    app.get("/orders")
+        .header("authorization", "Bearer limited")
+        .await
+        .assert_forbidden()
+        .assert_header("www-authenticate", r#"Bearer error="insufficient_scope""#);
+}
+
+#[tokio::test]
 async fn the_request_says_whether_a_user_is_logged_in() {
     let (app, users) = with_taylor().await;
 
@@ -1266,7 +1327,7 @@ async fn request_guards_nested_in_another_for_the_same_user_type_still_run() {
     impl RequestGuard for AdminTokens {
         type User = User;
 
-        async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+        async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
             match request.header("x-admin-token") {
                 Some(token @ "taylor@example.com") => self.users.find_for_login(token).await,
                 _ => Ok(None),
@@ -2078,7 +2139,7 @@ struct HeaderEmailTokens {
 impl RequestGuard for HeaderEmailTokens {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let Some(email) = request.header("x-api-email") else {
             return Ok(None);
@@ -2093,7 +2154,7 @@ struct FailingTokens;
 impl RequestGuard for FailingTokens {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         if request.header("x-fail-guard").is_some() {
             return Err(laravel::abort_with(503, "Token store unavailable."));
         }
@@ -2106,7 +2167,7 @@ struct MemberTokens;
 impl RequestGuard for MemberTokens {
     type User = Member;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<Member>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<Member>> {
         let Some(id) = request.header("x-member-id").and_then(|id| id.parse().ok()) else {
             return Ok(None);
         };

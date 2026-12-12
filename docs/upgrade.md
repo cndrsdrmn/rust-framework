@@ -33,6 +33,12 @@ Keys that earlier versions stored are in uppercase, and a `Ulid` is now bound in
 
 ---
 
+### Behavioral changes and optional cleanups
+
+- **Remember me.** Laravel now checks the expiration date in each "remember me" cookie. Cookies from earlier versions have no expiration date in their contents, so users who selected "remember me" will need to sign in again when their sessions expire.
+
+---
+
 <a name="v0-3-0"></a>
 ## v0.3.0
 

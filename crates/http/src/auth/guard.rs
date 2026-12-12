@@ -412,10 +412,7 @@ impl<U: Authenticatable> Auth<U> {
     }
 
     async fn create(parts: &Parts) -> Result<Self> {
-        let Parts {
-            extensions, headers, ..
-        } = parts;
-
+        let extensions = &parts.extensions;
         let services = super::services(extensions)?;
         let registry = services.resolve::<Registry>().await?;
         let preset = extensions.get::<RequestUser<U>>().map(|user| user.user.clone());
@@ -430,11 +427,7 @@ impl<U: Authenticatable> Auth<U> {
                 provider: (definition.provider)(services).await?,
                 session: session.clone(),
                 cookies: extensions.get::<QueuedCookies>().cloned(),
-                remembered: extensions
-                    .get::<EncryptCookies>()
-                    .filter(|cookies| cookies.encrypts(COOKIE))
-                    .and_then(|_| crate::cookie::parse(headers).find(|cookie| cookie.name() == COOKIE))
-                    .and_then(|cookie| serde_json::from_str(cookie.value()).ok()),
+                remembered: Self::read_remember_cookie(parts),
                 remember_for: registry.remember_for,
             }),
             _ if preset.is_some() => None,
@@ -818,6 +811,24 @@ impl<U: Authenticatable> Auth<U> {
         );
 
         Ok(())
+    }
+
+    fn read_remember_cookie(parts: &Parts) -> Option<Remembered<U::Id>> {
+        if !parts.extensions.get::<EncryptCookies>()?.encrypts(COOKIE) {
+            return None;
+        }
+
+        let cookie = crate::cookie::parse(&parts.headers).find(|cookie| cookie.name() == COOKIE)?;
+        match serde_json::from_str(cookie.value()) {
+            Ok(remembered) => Some(remembered),
+            Err(_) => {
+                parts
+                    .extensions
+                    .get::<QueuedCookies>()?
+                    .queue(Removal::from(COOKIE).into());
+                None
+            }
+        }
     }
 
     /// The remember token to reuse for a new remember cookie. It is the token that this request

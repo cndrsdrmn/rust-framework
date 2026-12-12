@@ -1256,6 +1256,36 @@ async fn a_unique_start_starts_one_run_per_key_until_it_finishes() {
 }
 
 #[tokio::test]
+async fn runs_returns_matching_summaries_newest_first() {
+    let app = app();
+    app.scope(async || {
+        let first = Charge { order_id: 1 }.start().attribute("tenant", "acme").await?;
+        // Run IDs use the system clock and have random suffixes within a millisecond...
+        task::sleep(1.milliseconds()).await;
+        let second = Charge { order_id: 2 }.start().attribute("tenant", "acme").await?;
+        Charge { order_id: 3 }.start().attribute("tenant", "globex").await?;
+        task::sleep(1.milliseconds()).await;
+        let cancelled = Charge { order_id: 4 }.start().attribute("tenant", "acme").await?;
+        workflow::cancel(cancelled).await?;
+
+        let runs = workflow::runs()
+            .status(workflow::Status::Waiting)
+            .attribute("tenant", "acme")
+            .await?;
+        assert_eq!(runs.iter().map(|run| run.id).collect::<Vec<_>>(), [second, first]);
+        assert!(workflow::runs().workflow("users.onboard").await?.is_empty());
+        let latest = workflow::runs().workflow("orders.charge").limit(1).await?;
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0].id, cancelled);
+        assert_eq!(latest[0].wake_at, None);
+
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn commands_filter_by_attribute_print_json_and_cancel_in_bulk_with_a_reason() {
     let app = app();
     let workflow::Started::New(acme) = start_charge(&app, 3).await else {
@@ -1273,6 +1303,12 @@ async fn commands_filter_by_attribute_print_json_and_cancel_in_bulk_with_a_reaso
     assert_eq!(runs[0]["id"], acme.to_string());
     assert_eq!(runs[0]["status"], "waiting");
     assert_eq!(runs[0]["attributes"]["phase"], "shipping");
+    let summaries = app
+        .scope(async || workflow::runs().attribute("tenant", "acme").await)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(summaries).unwrap(), runs);
+    assert!(runs[0].get("steps").is_none());
 
     let shown = app.command(&format!("workflow:show {acme} --json")).await;
     let run: serde_json::Value = serde_json::from_str(shown.output().trim()).unwrap();

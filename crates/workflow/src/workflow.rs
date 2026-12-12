@@ -41,7 +41,7 @@ pub use self::erased_store::ErasedStore;
 pub use self::fake::Fakes;
 pub use self::fake::{WorkflowFake, fake};
 pub use self::id::RunId;
-pub use self::info::{RunInfo, StepInfo};
+pub use self::info::{RunInfo, RunSummary, StepInfo};
 pub use self::registration::Workflow;
 #[doc(hidden)]
 pub use self::registration::{__Registration, __WorkflowResult};
@@ -265,6 +265,91 @@ pub enum Resumed {
     NotFound,
     /// The resume waits for the current database transaction to commit.
     Pending,
+}
+
+const DEFAULT_LIMIT: usize = 50;
+
+/// List up to 50 [run summaries](RunSummary) by default, newest first.
+///
+/// ```no_run
+/// use laravel::workflow::{self, RunSummary, Status};
+///
+/// pub async fn failed_charges() -> laravel::Result<Vec<RunSummary>> {
+///     workflow::runs()
+///         .workflow("orders.charge")
+///         .status(Status::Failed)
+///         .attribute("tenant", "acme")
+///         .limit(10)
+///         .await
+/// }
+/// ```
+///
+/// # Errors
+///
+/// Awaiting the list returns an error if the store fails.
+///
+/// # Panics
+///
+/// Panics if called outside an application context.
+#[track_caller]
+pub fn runs() -> PendingRuns {
+    PendingRuns {
+        context: Context::expect("laravel::workflow::runs()"),
+        filter: store::Filter {
+            status: None,
+            workflow: None,
+            attributes: Default::default(),
+            limit: DEFAULT_LIMIT,
+        },
+    }
+}
+
+/// Await the query from [`runs`] to read the matching runs.
+#[derive(Debug)]
+#[must_use = "await the list to read the runs"]
+pub struct PendingRuns {
+    context: Context,
+    filter: store::Filter,
+}
+
+impl PendingRuns {
+    /// Select runs of the workflow registered under this name.
+    pub fn workflow(mut self, name: impl Into<String>) -> Self {
+        self.filter.workflow = Some(name.into());
+        self
+    }
+
+    /// Select runs with this status.
+    pub const fn status(mut self, status: Status) -> Self {
+        self.filter.status = Some(status);
+        self
+    }
+
+    /// Require this attribute. Repeat for each name the run must match.
+    pub fn attribute(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.filter.attributes.insert(name.into(), value.into());
+        self
+    }
+
+    /// Return at most this many matching runs.
+    pub const fn limit(mut self, limit: usize) -> Self {
+        self.filter.limit = limit;
+        self
+    }
+}
+
+impl std::future::IntoFuture for PendingRuns {
+    type Output = Result<Vec<RunSummary>>;
+    type IntoFuture = futures_util::future::BoxFuture<'static, Self::Output>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let store = Manager::of(self.context.services()).store()?;
+            let runs = store.list(self.filter).await?;
+
+            Ok(runs.into_iter().map(RunSummary::new).collect())
+        })
+    }
 }
 
 /// Find a run and its steps by the run's ID.
